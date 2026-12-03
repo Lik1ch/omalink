@@ -46,6 +46,9 @@ class Link:
     """One RFCOMM link from a phone, carrying many multiplexed TCP streams."""
 
     def __init__(self, fd: int, device: str, port: int) -> None:
+        # BlueZ hands the RFCOMM socket over in non-blocking mode; this class
+        # uses plain blocking reads/writes in its own threads.
+        os.set_blocking(fd, True)
         self.fd = fd
         self.device = device
         self.port = port

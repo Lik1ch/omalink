@@ -97,7 +97,9 @@ class TunnelTest(unittest.TestCase):
         a, b = socket.socketpair()
         self.phone = FakePhone(a)
         self.link_sock = b
-        self.link = t.Link(os.dup(b.fileno()), "/org/bluez/hci0/dev_TEST", self.bridge.port)
+        fd = os.dup(b.fileno())
+        os.set_blocking(fd, False)  # like the fd BlueZ passes to NewConnection
+        self.link = t.Link(fd, "/org/bluez/hci0/dev_TEST", self.bridge.port)
         threading.Thread(target=self.link.run, daemon=True).start()
 
     def tearDown(self):
