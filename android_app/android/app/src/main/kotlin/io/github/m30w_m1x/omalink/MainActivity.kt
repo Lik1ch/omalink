@@ -23,6 +23,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.net.wifi.WifiManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -55,6 +56,7 @@ class MainActivity : FlutterActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var multicastLock: WifiManager.MulticastLock? = null
     private var eventSink: EventChannel.EventSink? = null
     private var pendingShare: Map<String, Any>? = null
     private var pendingPairUri: String? = null
@@ -176,6 +178,14 @@ class MainActivity : FlutterActivity() {
                         } catch (_: Exception) {
                             result.success(false)
                         }
+                    }
+                    "acquireMulticastLock" -> {
+                        if (multicastLock == null) {
+                            multicastLock = applicationContext.getSystemService(WifiManager::class.java)
+                                ?.createMulticastLock("omalink-p2p-beacon")
+                                ?.apply { setReferenceCounted(false); acquire() }
+                        }
+                        result.success(true)
                     }
                     "btHasPermission" -> {
                         result.success(hasBluetoothConnectPermission())
@@ -618,6 +628,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        runCatching { multicastLock?.release() }
+        multicastLock = null
         stopRinging()
         ioExecutor.shutdownNow()
         super.onDestroy()

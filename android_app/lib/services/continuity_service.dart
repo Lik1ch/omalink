@@ -116,6 +116,14 @@ class ContinuityService {
     throw StateError(raw?['error']?.toString() ?? 'Bluetooth tunnel failed');
   }
 
+  /// Keeps Wi‑Fi from filtering the PC's broadcast beacons (Wi‑Fi Direct discovery).
+  Future<void> acquireMulticastLock() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _method.invokeMethod<void>('acquireMulticastLock');
+    } catch (_) {}
+  }
+
   Future<void> btTunnelStop() async {
     if (!Platform.isAndroid) return;
     try {

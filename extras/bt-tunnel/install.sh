@@ -19,6 +19,11 @@ echo "==> Packages: bluez, python-gobject"
 sudo pacman -S --needed --noconfirm bluez bluez-utils python-gobject
 sudo systemctl enable --now bluetooth
 
+if command -v ufw >/dev/null && sudo ufw status | grep -q "Status: active"; then
+  echo "==> Firewall: allow the bridge port from Wi-Fi Direct links (192.168.49.0/24)"
+  sudo ufw allow proto tcp from 192.168.49.0/24 to any port 7842 comment 'OmaLink Wi-Fi Direct' >/dev/null
+fi
+
 echo "==> Installing tunnel"
 install -Dm644 omalink_bt_tunnel.py "$DEST/omalink_bt_tunnel.py"
 install -Dm644 omalink-bt-tunnel.service "$UNIT"

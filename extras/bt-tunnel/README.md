@@ -1,6 +1,6 @@
 # OmaLink Bluetooth tunnel
 
-Fallback transport for routers that isolate Wi‑Fi clients (phone and PC on the
+Fallback transports for routers that isolate Wi‑Fi clients (phone and PC on the
 same Wi‑Fi but unable to reach each other).
 
 ```
@@ -35,3 +35,15 @@ Frames, big endian: `u8 type` (1 OPEN, 2 DATA, 3 CLOSE) · `u32 stream id` ·
 `u32 length` · payload. Service UUID `8c3f0a8e-6d2b-4b1e-9f4a-0b7e5c2d1a01`.
 
 Tests: `python3 extras/bt-tunnel/test_bt_tunnel.py`
+
+## Wi‑Fi Direct
+
+When the PC has a Wi‑Fi Direct link to the phone (for example connected from
+Kerma or NetworkManager), the same service broadcasts a small UDP beacon
+(`{"omalink":1,"port":7842,"fp":"<cert sha256>"}`, port 47843) on every `p2p-*`
+interface. The phone is usually the group owner and can't otherwise learn the
+PC's `192.168.49.x` address; the app takes it from the beacon, checks the
+fingerprint against its pin and connects there — about 100× faster than
+Bluetooth. Route order in the app: Wi‑Fi → Wi‑Fi Direct → Bluetooth; a beacon
+arriving while on Bluetooth switches the connection over automatically.
+The installer opens TCP 7842 for `192.168.49.0/24` in ufw.

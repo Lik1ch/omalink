@@ -148,5 +148,23 @@ class TunnelTest(unittest.TestCase):
         self.fail("tunnel kept an oversized-frame link open")
 
 
+class BeaconTest(unittest.TestCase):
+    def test_p2p_broadcast_parsing(self):
+        sample = [
+            {"ifname": "wlp4s0", "addr_info": [{"family": "inet", "local": "192.168.18.114", "broadcast": "192.168.18.255"}]},
+            {"ifname": "p2p-wlp4s0-0", "addr_info": [{"family": "inet", "local": "192.168.49.200", "broadcast": "192.168.49.255"}]},
+        ]
+        import subprocess as sp
+        orig = sp.run
+        sp.run = lambda *a, **k: type("R", (), {"stdout": __import__("json").dumps(sample)})()
+        try:
+            self.assertEqual(t.p2p_broadcasts(), [("p2p-wlp4s0-0", "192.168.49.255")])
+        finally:
+            sp.run = orig
+
+    def test_fingerprint_of_missing_cert_is_empty(self):
+        self.assertEqual(t.cert_fingerprint("/nonexistent/cert.pem"), "")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OmaLink Bluetooth tunnel.
+"""OmaLink Bluetooth tunnel (+ Wi-Fi Direct beacon).
 
 Lets the OmaLink Android app reach the bridge over Bluetooth RFCOMM when the
 Wi-Fi network isolates clients (no LAN route between phone and PC).
@@ -23,9 +23,14 @@ requires an authenticated + encrypted link for this profile.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import logging
 import os
 import socket
+import ssl
+import subprocess
+import time
 import struct
 import sys
 import threading
@@ -34,6 +39,7 @@ SERVICE_UUID = "8c3f0a8e-6d2b-4b1e-9f4a-0b7e5c2d1a01"  # must match BtTunnel.kt
 RFCOMM_CHANNEL = 22  # fixed so the phone can fall back to a direct channel connect
 PROFILE_PATH = "/io/github/omalink/bt_tunnel"
 
+BEACON_PORT = 47843  # Wi-Fi Direct discovery beacon (UDP), must match bridge_client.dart
 T_OPEN, T_DATA, T_CLOSE = 1, 2, 3
 HDR = struct.Struct(">BII")
 CHUNK = 16 * 1024
@@ -160,6 +166,61 @@ def _hard_close(sock: socket.socket) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Wi-Fi Direct beacon
+# ---------------------------------------------------------------------------
+# When the PC is on a Wi-Fi Direct link with the phone (e.g. connected from
+# Kerma / NetworkManager), the phone is usually the group owner and hands the
+# PC a random 192.168.49.x address it has no API to look up. Broadcasting a
+# small beacon on every p2p-* interface lets the app find the bridge there.
+
+
+def cert_fingerprint(path: str) -> str:
+    try:
+        with open(path, encoding="ascii") as f:
+            der = ssl.PEM_cert_to_DER_cert(f.read())
+        return hashlib.sha256(der).hexdigest()
+    except (OSError, ValueError):
+        return ""
+
+
+def p2p_broadcasts() -> list[tuple[str, str]]:
+    """(interface, broadcast address) for every IPv4 address on a p2p-* interface."""
+    try:
+        out = subprocess.run(["ip", "-j", "-4", "addr", "show"], capture_output=True, text=True, timeout=3).stdout
+        links = json.loads(out or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    result = []
+    for link in links:
+        name = link.get("ifname", "")
+        if not name.startswith("p2p-"):
+            continue
+        for a in link.get("addr_info", []):
+            bcast = a.get("broadcast")
+            if a.get("family") == "inet" and bcast:
+                result.append((name, bcast))
+    return result
+
+
+def beacon_loop(port: int, cert_path: str, interval: float = 2.0) -> None:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    announced: set[str] = set()
+    while True:
+        payload = json.dumps({"omalink": 1, "port": port, "fp": cert_fingerprint(cert_path)}).encode()
+        current = p2p_broadcasts()
+        for name, bcast in current:
+            try:
+                sock.sendto(payload, (bcast, BEACON_PORT))
+                if name not in announced:
+                    log.info("Wi-Fi Direct link %s up — announcing bridge on %s:%d", name, bcast, BEACON_PORT)
+            except OSError as exc:
+                log.debug("beacon on %s failed: %s", name, exc)
+        announced = {name for name, _ in current}
+        time.sleep(interval)
+
+
+# ---------------------------------------------------------------------------
 # BlueZ profile registration (needs python-gobject)
 # ---------------------------------------------------------------------------
 
@@ -244,6 +305,8 @@ def serve(port: int) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="OmaLink Bluetooth RFCOMM tunnel to the local bridge")
     ap.add_argument("--port", type=int, default=7842, help="local bridge port (default 7842)")
+    ap.add_argument("--no-p2p-beacon", action="store_true", help="don't announce the bridge on Wi-Fi Direct links")
+    ap.add_argument("--cert", default=os.path.expanduser("~/.config/omalink/cert.pem"), help="bridge TLS certificate")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
     logging.basicConfig(
@@ -251,6 +314,8 @@ def main() -> int:
         format="%(levelname)s %(message)s",
         stream=sys.stderr,
     )
+    if not args.no_p2p_beacon:
+        threading.Thread(target=beacon_loop, args=(args.port, args.cert), daemon=True).start()
     return serve(args.port)
 
 

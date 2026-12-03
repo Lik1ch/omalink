@@ -397,6 +397,7 @@ class BridgeClient extends ChangeNotifier {
     // Stage a pairing link (QR scanned with the camera) BEFORE connecting:
     // connecting to an unreachable host can take a while, and the user should
     // see the pairing confirmation right away.
+    unawaited(_startP2pBeaconListener());
     final initialPairUri = await ContinuityService.instance.consumePendingPairUri();
     if (initialPairUri != null) {
       queuePairingUri(initialPairUri);
@@ -659,23 +660,88 @@ class BridgeClient extends ChangeNotifier {
     }
   }
 
-  /// Transport currently used to reach the bridge ('Wi‑Fi' or 'Bluetooth').
+  /// Transport currently used to reach the bridge ('Wi‑Fi', 'Wi‑Fi Direct' or 'Bluetooth').
   String get transportLabel => BridgeRoute.label;
 
-  /// Picks how to reach the bridge: Wi‑Fi when host:port answers, otherwise the
-  /// Bluetooth tunnel to the bonded PC (if one is configured in Settings).
+  // ---- Wi‑Fi Direct discovery -------------------------------------------
+  // The PC helper (extras/bt-tunnel) broadcasts a beacon on its p2p-* links.
+  // On a Wi‑Fi Direct group the phone is usually the owner and has no API to
+  // learn the PC's 192.168.49.x address, so the beacon's source address is it.
+  static const int _p2pBeaconPort = 47843;
+  RawDatagramSocket? _beaconSocket;
+  String? _p2pHost;
+  int _p2pPort = 7842;
+  DateTime? _p2pSeenAt;
+  DateTime? _lastUpgradeAttempt;
+
+  bool get _p2pFresh =>
+      _p2pHost != null &&
+      _p2pSeenAt != null &&
+      DateTime.now().difference(_p2pSeenAt!) < const Duration(seconds: 15);
+
+  Future<void> _startP2pBeaconListener() async {
+    if (!Platform.isAndroid || _beaconSocket != null) return;
+    try {
+      unawaited(ContinuityService.instance.acquireMulticastLock());
+      final sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, _p2pBeaconPort, reuseAddress: true);
+      sock.broadcastEnabled = true;
+      _beaconSocket = sock;
+      sock.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final dg = sock.receive();
+        if (dg != null) _onP2pBeacon(dg);
+      });
+    } catch (err) {
+      debugPrint('OmaLink: Wi‑Fi Direct beacon listener failed: $err');
+    }
+  }
+
+  void _onP2pBeacon(Datagram dg) {
+    if (_disposed || _settings.demoMode) return;
+    Map<String, dynamic> msg;
+    try {
+      msg = jsonDecode(utf8.decode(dg.data)) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+    if (msg['omalink'] != 1) return;
+    final fp = (msg['fp'] ?? '').toString().trim().toLowerCase();
+    final pinned = _settings.tlsFingerprint.trim().toLowerCase();
+    if (pinned.isNotEmpty && fp != pinned) return; // some other bridge
+    final port = msg['port'];
+    _p2pHost = dg.address.address;
+    _p2pPort = port is int && port > 0 && port < 65536 ? port : _settings.port;
+    _p2pSeenAt = DateTime.now();
+
+    // A direct link just appeared: move off Bluetooth (or out of a failed state).
+    final onSlowOrNoLink = BridgeRoute.label == 'Bluetooth' ||
+        _connectionState == BridgeConnectionState.disconnected;
+    if (!onSlowOrNoLink || _connectionState == BridgeConnectionState.connecting) return;
+    final now = DateTime.now();
+    if (_lastUpgradeAttempt != null && now.difference(_lastUpgradeAttempt!) < const Duration(seconds: 30)) return;
+    _lastUpgradeAttempt = now;
+    unawaited(connect());
+  }
+
+  /// Picks how to reach the bridge, fastest first: Wi‑Fi (host:port answers),
+  /// Wi‑Fi Direct (PC beacon heard recently), then the Bluetooth tunnel.
   Future<void> _selectRoute() async {
     final btAddress = _settings.btAddress;
-    if (btAddress.isEmpty || !Platform.isAndroid) {
+    final p2p = _p2pFresh;
+    if (!Platform.isAndroid || (btAddress.isEmpty && !p2p)) {
       BridgeRoute.direct();
       _configureTlsOverrides();
       return;
     }
+    final wasBluetooth = BridgeRoute.label == 'Bluetooth';
     if (await _tcpReachable(_settings.host, _settings.port)) {
-      if (BridgeRoute.host != null) unawaited(ContinuityService.instance.btTunnelStop());
+      if (wasBluetooth) unawaited(ContinuityService.instance.btTunnelStop());
       BridgeRoute.direct(why: 'Wi‑Fi');
       BridgeRoute.btError = null;
-    } else {
+    } else if (p2p && await _tcpReachable(_p2pHost!, _p2pPort)) {
+      if (wasBluetooth) unawaited(ContinuityService.instance.btTunnelStop());
+      BridgeRoute.via(_p2pHost!, _p2pPort, 'Wi‑Fi Direct');
+    } else if (btAddress.isNotEmpty) {
       try {
         final port = await ContinuityService.instance.btTunnelStart(btAddress);
         BridgeRoute.via('127.0.0.1', port, 'Bluetooth');
@@ -685,6 +751,8 @@ class BridgeClient extends ChangeNotifier {
         BridgeRoute.btError = reason;
         debugPrint('OmaLink: Bluetooth tunnel failed: $reason');
       }
+    } else {
+      BridgeRoute.direct();
     }
     _configureTlsOverrides();
     notifyListeners();
@@ -2387,6 +2455,7 @@ class BridgeClient extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _beaconSocket?.close();
     _reconnectTimer?.cancel();
     _celebrateResetTimer?.cancel();
     _demoTimer?.cancel();

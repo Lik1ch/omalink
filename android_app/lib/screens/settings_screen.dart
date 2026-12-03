@@ -421,7 +421,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 6),
                   Text(
                     'When Wi‑Fi can\'t reach the bridge (e.g. a router that isolates devices), '
-                    'OmaLink tunnels the same encrypted connection over Bluetooth. '
+                    'OmaLink uses a Wi‑Fi Direct link to the PC if one is up (fast), otherwise it '
+                    'tunnels the same encrypted connection over Bluetooth. '
                     'Pair the phone with your PC in Android Bluetooth settings first, and run '
                     'extras/bt-tunnel/install.sh on the PC.',
                     style: TextStyle(color: WizardColors.textMuted, fontSize: 12),
