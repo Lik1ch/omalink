@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Runtime override for where the bridge is actually reached (not persisted).
 ///
 /// When the Wi‑Fi route to the PC is blocked, BridgeClient opens the Bluetooth
-/// tunnel and points every URL at the tunnel's local port (127.0.0.1:<port>).
+/// tunnel and points every URL at the tunnel's local port (`127.0.0.1:PORT`).
 /// TLS pinning and token auth are unchanged — the tunnel only carries bytes.
 class BridgeRoute {
   BridgeRoute._();
