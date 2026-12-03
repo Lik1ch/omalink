@@ -77,6 +77,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _pickBluetoothPc() async {
+    final continuity = ContinuityService.instance;
+    if (!await continuity.btHasPermission()) {
+      await continuity.btRequestPermission();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Allow "Nearby devices", then tap Choose PC again.')),
+      );
+      return;
+    }
+    final devices = await continuity.btBondedDevices();
+    if (!mounted) return;
+    if (devices.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No paired devices. Turn Bluetooth on and pair your PC first.')),
+      );
+      return;
+    }
+    final picked = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Which one is your PC?'),
+        children: devices
+            .map((d) => SimpleDialogOption(
+                  onPressed: () => Navigator.of(ctx).pop(d),
+                  child: Text('${d['name']}\n${d['address']}'),
+                ))
+            .toList(),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    await widget.client.updateSettings(
+      widget.client.settings.copyWith(btAddress: picked['address'], btName: picked['name']),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _clearBluetoothPc() async {
+    await ContinuityService.instance.btTunnelStop();
+    await widget.client.updateSettings(widget.client.settings.copyWith(btAddress: '', btName: ''));
+    if (mounted) setState(() {});
+  }
+
   Future<void> _discoverLan() async {
     setState(() => _discovering = true);
     final found = await widget.client.discoverLanBridges();
@@ -308,6 +351,72 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _demoMode ? 'Save Settings' : 'Save & Connect Bridge',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'BLUETOOTH FALLBACK',
+                    style: TextStyle(
+                      color: WizardColors.textMuted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'When Wi‑Fi can\'t reach the bridge (e.g. a router that isolates devices), '
+                    'OmaLink tunnels the same encrypted connection over Bluetooth. '
+                    'Pair the phone with your PC in Android Bluetooth settings first, and run '
+                    'extras/bt-tunnel/install.sh on the PC.',
+                    style: TextStyle(color: WizardColors.textMuted, fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.bluetooth_rounded, color: WizardColors.cyanArcane),
+                    title: Text(
+                      widget.client.settings.btAddress.isEmpty
+                          ? 'Not configured'
+                          : widget.client.settings.btName,
+                      style: TextStyle(color: WizardColors.textPrimary),
+                    ),
+                    subtitle: Text(
+                      widget.client.settings.btAddress.isEmpty
+                          ? 'Wi‑Fi only'
+                          : '${widget.client.settings.btAddress} · now via ${widget.client.transportLabel}',
+                      style: TextStyle(color: WizardColors.textMuted, fontSize: 12),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _demoMode ? null : _pickBluetoothPc,
+                          icon: const Icon(Icons.bluetooth_searching_rounded, size: 18),
+                          label: Text(widget.client.settings.btAddress.isEmpty ? 'Choose PC' : 'Change'),
+                        ),
+                      ),
+                      if (widget.client.settings.btAddress.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _clearBluetoothPc,
+                            icon: const Icon(Icons.bluetooth_disabled_rounded, size: 18),
+                            label: const Text('Turn off'),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),

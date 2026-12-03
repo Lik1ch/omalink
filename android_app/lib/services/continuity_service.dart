@@ -70,6 +70,59 @@ class ContinuityService {
 
   StreamSubscription<dynamic>? _sub;
 
+  // ---- Bluetooth fallback transport (BtTunnel.kt) ----
+
+  Future<bool> btHasPermission() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _method.invokeMethod<bool>('btHasPermission') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> btRequestPermission() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _method.invokeMethod<void>('btRequestPermission');
+    } catch (_) {}
+  }
+
+  /// Bonded (paired) Bluetooth devices as {name, address}.
+  Future<List<Map<String, String>>> btBondedDevices() async {
+    if (!Platform.isAndroid) return const [];
+    try {
+      final raw = await _method.invokeListMethod<dynamic>('btBondedDevices') ?? const [];
+      return raw
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => {
+                'name': m['name']?.toString() ?? '',
+                'address': m['address']?.toString() ?? '',
+              })
+          .where((m) => m['address']!.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Opens (or reuses) the RFCOMM tunnel; returns the local port, or throws with the reason.
+  Future<int> btTunnelStart(String address) async {
+    if (!Platform.isAndroid) throw StateError('Bluetooth tunnel is Android-only');
+    final raw = await _method.invokeMapMethod<dynamic, dynamic>('btTunnelStart', {'address': address})
+        .timeout(const Duration(seconds: 20));
+    final port = raw?['port'];
+    if (port is int && port > 0) return port;
+    throw StateError(raw?['error']?.toString() ?? 'Bluetooth tunnel failed');
+  }
+
+  Future<void> btTunnelStop() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _method.invokeMethod<void>('btTunnelStop');
+    } catch (_) {}
+  }
+
   Future<bool> isNotificationListenerEnabled() async {
     if (!Platform.isAndroid) return false;
     try {

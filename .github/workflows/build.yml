@@ -32,6 +32,9 @@ jobs:
       - name: Run bridge unit and integration tests
         run: PYTHONPATH=bridge python3 -m unittest discover -s bridge -v
 
+      - name: Run Bluetooth tunnel tests
+        run: python3 extras/bt-tunnel/test_bt_tunnel.py
+
   android-build:
     name: Flutter Test & Android APK
     runs-on: ubuntu-latest

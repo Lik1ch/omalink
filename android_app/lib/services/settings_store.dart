@@ -1,5 +1,29 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Runtime override for where the bridge is actually reached (not persisted).
+///
+/// When the Wi‑Fi route to the PC is blocked, BridgeClient opens the Bluetooth
+/// tunnel and points every URL at the tunnel's local port (127.0.0.1:<port>).
+/// TLS pinning and token auth are unchanged — the tunnel only carries bytes.
+class BridgeRoute {
+  BridgeRoute._();
+  static String? host;
+  static int? port;
+  static String label = 'Wi‑Fi';
+
+  static void direct() {
+    host = null;
+    port = null;
+    label = 'Wi‑Fi';
+  }
+
+  static void via(String viaHost, int viaPort, String viaLabel) {
+    host = viaHost;
+    port = viaPort;
+    label = viaLabel;
+  }
+}
+
 class WizardSettings {
   const WizardSettings({
     this.host = '192.168.1.100',
@@ -22,6 +46,8 @@ class WizardSettings {
     this.avatarStyle = 'classic',
     this.launcherIcon = 'classic',
     this.keepAliveBackground = true,
+    this.btAddress = '',
+    this.btName = '',
   });
 
   final String host;
@@ -45,13 +71,21 @@ class WizardSettings {
   final String launcherIcon;
   final bool keepAliveBackground;
 
+  /// Bonded Bluetooth device (the PC) used as fallback when Wi‑Fi can't reach the bridge.
+  final String btAddress;
+  final String btName;
+
+  /// Where connections actually go: the Bluetooth tunnel when active, else host:port.
+  String get effectiveHost => BridgeRoute.host ?? host;
+  int get effectivePort => BridgeRoute.port ?? port;
+
   String get httpScheme => useTls ? 'https' : 'http';
   String get wsScheme => useTls ? 'wss' : 'ws';
 
-  String get httpBaseUrl => '$httpScheme://$host:$port';
-  String get wsUrl => '$wsScheme://$host:$port/ws';
-  String get terminalWsUrl => '$wsScheme://$host:$port/ws/terminal';
-  String get desktopWsUrl => '$wsScheme://$host:$port/ws/desktop';
+  String get httpBaseUrl => '$httpScheme://$effectiveHost:$effectivePort';
+  String get wsUrl => '$wsScheme://$effectiveHost:$effectivePort/ws';
+  String get terminalWsUrl => '$wsScheme://$effectiveHost:$effectivePort/ws/terminal';
+  String get desktopWsUrl => '$wsScheme://$effectiveHost:$effectivePort/ws/desktop';
 
   WizardSettings copyWith({
     String? host,
@@ -74,6 +108,8 @@ class WizardSettings {
     String? avatarStyle,
     String? launcherIcon,
     bool? keepAliveBackground,
+    String? btAddress,
+    String? btName,
   }) {
     return WizardSettings(
       host: host ?? this.host,
@@ -96,6 +132,8 @@ class WizardSettings {
       avatarStyle: avatarStyle ?? this.avatarStyle,
       launcherIcon: launcherIcon ?? this.launcherIcon,
       keepAliveBackground: keepAliveBackground ?? this.keepAliveBackground,
+      btAddress: btAddress ?? this.btAddress,
+      btName: btName ?? this.btName,
     );
   }
 }
@@ -121,6 +159,8 @@ class SettingsStore {
   static const _keyAvatarStyle = 'wizard_avatar_style';
   static const _keyLauncherIcon = 'wizard_launcher_icon';
   static const _keyKeepAlive = 'wizard_keep_alive_bg';
+  static const _keyBtAddress = 'omalink_bt_address';
+  static const _keyBtName = 'omalink_bt_name';
 
   Future<WizardSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -145,6 +185,8 @@ class SettingsStore {
       avatarStyle: prefs.getString(_keyAvatarStyle) ?? 'classic',
       launcherIcon: prefs.getString(_keyLauncherIcon) ?? 'classic',
       keepAliveBackground: prefs.getBool(_keyKeepAlive) ?? true,
+      btAddress: prefs.getString(_keyBtAddress) ?? '',
+      btName: prefs.getString(_keyBtName) ?? '',
     );
   }
 
@@ -170,5 +212,7 @@ class SettingsStore {
     await prefs.setString(_keyAvatarStyle, settings.avatarStyle);
     await prefs.setString(_keyLauncherIcon, settings.launcherIcon);
     await prefs.setBool(_keyKeepAlive, settings.keepAliveBackground);
+    await prefs.setString(_keyBtAddress, settings.btAddress);
+    await prefs.setString(_keyBtName, settings.btName);
   }
 }

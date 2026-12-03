@@ -1,0 +1,13 @@
+[Unit]
+Description=OmaLink Bluetooth tunnel (RFCOMM -> local bridge)
+After=omalink-bridge.service
+Wants=omalink-bridge.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/share/omalink-bt-tunnel/omalink_bt_tunnel.py --port 7842
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

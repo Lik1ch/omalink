@@ -224,8 +224,8 @@ class BridgeClient extends ChangeNotifier {
   void _configureTlsOverrides() {
     if (_settings.useTls && !_settings.demoMode && _settings.host.isNotEmpty) {
       HttpOverrides.global = WizardTlsOverrides(
-        allowedHost: _settings.host,
-        allowedPort: _settings.port,
+        allowedHost: _settings.effectiveHost,
+        allowedPort: _settings.effectivePort,
         pinnedSha256: _settings.tlsFingerprint,
       );
     } else {
@@ -535,7 +535,7 @@ class BridgeClient extends ChangeNotifier {
     if (enabled && !_settings.demoMode) {
       unawaited(
         ContinuityService.instance.startBackgroundService(
-          subtitle: 'Connected to ${_settings.host}:${_settings.port}',
+          subtitle: 'Connected to ${_settings.host}:${_settings.port} · ${BridgeRoute.label}',
         ),
       );
     } else {
@@ -577,7 +577,7 @@ class BridgeClient extends ChangeNotifier {
     if (_settings.keepAliveBackground) {
       unawaited(
         ContinuityService.instance.startBackgroundService(
-          subtitle: 'Connected to ${_settings.host}:${_settings.port}',
+          subtitle: 'Connected to ${_settings.host}:${_settings.port} · ${BridgeRoute.label}',
         ),
       );
     }
@@ -609,6 +609,7 @@ class BridgeClient extends ChangeNotifier {
     notifyListeners();
 
     try {
+      await _selectRoute();
       final uri = Uri.parse(_settings.wsUrl);
       _ws = await WebSocket.connect(
         uri.toString(),
@@ -639,9 +640,48 @@ class BridgeClient extends ChangeNotifier {
       unawaited(refreshSessions());
     } catch (err) {
       _connectionState = BridgeConnectionState.disconnected;
-      _lastError = 'Could not reach Omarchy bridge (${_settings.host}:${_settings.port}): $err';
+      _lastError = 'Could not reach Omarchy bridge (${_settings.host}:${_settings.port}'
+          '${BridgeRoute.host != null ? ' via ${BridgeRoute.label}' : ''}): $err';
       notifyListeners();
       _scheduleReconnect();
+    }
+  }
+
+  /// Transport currently used to reach the bridge ('Wi‑Fi' or 'Bluetooth').
+  String get transportLabel => BridgeRoute.label;
+
+  /// Picks how to reach the bridge: Wi‑Fi when host:port answers, otherwise the
+  /// Bluetooth tunnel to the bonded PC (if one is configured in Settings).
+  Future<void> _selectRoute() async {
+    final btAddress = _settings.btAddress;
+    if (btAddress.isEmpty || !Platform.isAndroid) {
+      BridgeRoute.direct();
+      _configureTlsOverrides();
+      return;
+    }
+    if (await _tcpReachable(_settings.host, _settings.port)) {
+      if (BridgeRoute.host != null) unawaited(ContinuityService.instance.btTunnelStop());
+      BridgeRoute.direct();
+    } else {
+      try {
+        final port = await ContinuityService.instance.btTunnelStart(btAddress);
+        BridgeRoute.via('127.0.0.1', port, 'Bluetooth');
+      } catch (err) {
+        BridgeRoute.direct();
+        _lastError = 'Wi‑Fi unreachable and Bluetooth tunnel failed: $err';
+      }
+    }
+    _configureTlsOverrides();
+  }
+
+  Future<bool> _tcpReachable(String host, int port) async {
+    if (host.isEmpty) return false;
+    try {
+      final socket = await Socket.connect(host, port, timeout: const Duration(seconds: 2));
+      socket.destroy();
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

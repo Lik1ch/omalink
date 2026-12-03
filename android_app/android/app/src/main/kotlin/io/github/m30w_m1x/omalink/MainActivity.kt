@@ -177,6 +177,42 @@ class MainActivity : FlutterActivity() {
                             result.success(false)
                         }
                     }
+                    "btHasPermission" -> {
+                        result.success(hasBluetoothConnectPermission())
+                    }
+                    "btRequestPermission" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasBluetoothConnectPermission()) {
+                            requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 7342)
+                        }
+                        result.success(true)
+                    }
+                    "btBondedDevices" -> {
+                        val devices = try {
+                            BtTunnel.bondedDevices(applicationContext)
+                        } catch (_: SecurityException) {
+                            emptyList()
+                        }
+                        result.success(devices)
+                    }
+                    "btTunnelStart" -> {
+                        val address = call.argument<String>("address") ?: ""
+                        ioExecutor.execute {
+                            val reply: Map<String, Any?> = try {
+                                if (!hasBluetoothConnectPermission()) throw SecurityException("Bluetooth permission not granted")
+                                mapOf("port" to BtTunnel.start(applicationContext, address))
+                            } catch (e: Exception) {
+                                mapOf("error" to (e.message ?: e.javaClass.simpleName))
+                            }
+                            mainHandler.post { result.success(reply) }
+                        }
+                    }
+                    "btTunnelStop" -> {
+                        ioExecutor.execute { BtTunnel.stop() }
+                        result.success(true)
+                    }
+                    "btTunnelStatus" -> {
+                        result.success(BtTunnel.status())
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -586,4 +622,8 @@ class MainActivity : FlutterActivity() {
         ioExecutor.shutdownNow()
         super.onDestroy()
     }
+
+    private fun hasBluetoothConnectPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 }
