@@ -14,10 +14,26 @@ class BridgeRoute {
   /// Why the last Bluetooth attempt failed (shown in Settings), or null.
   static String? btError;
 
+  /// Optional second route for heavy traffic (desktop stream, file transfer):
+  /// a Wi‑Fi Direct link, used while light/latency‑sensitive traffic stays on
+  /// [host]/[port] (e.g. Bluetooth). Null = everything uses the main route.
+  static String? bulkHost;
+  static int? bulkPort;
+
+  static void setBulk(String? h, int? p) {
+    bulkHost = h;
+    bulkPort = p;
+  }
+
+  /// "Bluetooth + Wi‑Fi Direct", "Wi‑Fi Direct", "Wi‑Fi", ...
+  static String get description => bulkHost != null && label != 'Wi‑Fi Direct' ? '$label + Wi‑Fi Direct' : label;
+
   static void direct({String why = 'Wi‑Fi'}) {
     host = null;
     port = null;
     label = why;
+    bulkHost = null;
+    bulkPort = null;
   }
 
   static void via(String viaHost, int viaPort, String viaLabel) {
@@ -90,6 +106,12 @@ class WizardSettings {
   String get wsUrl => '$wsScheme://$effectiveHost:$effectivePort/ws';
   String get terminalWsUrl => '$wsScheme://$effectiveHost:$effectivePort/ws/terminal';
   String get desktopWsUrl => '$wsScheme://$effectiveHost:$effectivePort/ws/desktop';
+
+  /// Heavy traffic goes over the bulk route (Wi‑Fi Direct) when there is one.
+  String get bulkHost => BridgeRoute.bulkHost ?? effectiveHost;
+  int get bulkPort => BridgeRoute.bulkPort ?? effectivePort;
+  String get bulkHttpBaseUrl => '$httpScheme://$bulkHost:$bulkPort';
+  String get desktopStreamWsUrl => '$wsScheme://$bulkHost:$bulkPort/ws/desktop';
 
   WizardSettings copyWith({
     String? host,

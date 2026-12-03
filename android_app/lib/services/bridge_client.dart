@@ -230,12 +230,16 @@ class BridgeClient extends ChangeNotifier {
       _tlsOverrides
         ..allowedHost = _settings.effectiveHost
         ..allowedPort = _settings.effectivePort
+        ..extraHost = BridgeRoute.bulkHost ?? ''
+        ..extraPort = BridgeRoute.bulkPort
         ..pinnedSha256 = _settings.tlsFingerprint;
     } else {
       // Nothing is trusted beyond the system CA store.
       _tlsOverrides
         ..allowedHost = ''
         ..allowedPort = null
+        ..extraHost = ''
+        ..extraPort = null
         ..pinnedSha256 = '';
     }
     HttpOverrides.global = _tlsOverrides;
@@ -661,7 +665,7 @@ class BridgeClient extends ChangeNotifier {
   }
 
   /// Transport currently used to reach the bridge ('Wi‑Fi', 'Wi‑Fi Direct' or 'Bluetooth').
-  String get transportLabel => BridgeRoute.label;
+  String get transportLabel => BridgeRoute.description;
 
   // ---- Wi‑Fi Direct discovery -------------------------------------------
   // The PC helper (extras/bt-tunnel) broadcasts a beacon on its p2p-* links.
@@ -673,6 +677,8 @@ class BridgeClient extends ChangeNotifier {
   int _p2pPort = 7842;
   DateTime? _p2pSeenAt;
   DateTime? _lastUpgradeAttempt;
+  Timer? _bulkWatchdog;
+  bool _attachingBulk = false;
 
   bool get _p2pFresh =>
       _p2pHost != null &&
@@ -713,18 +719,61 @@ class BridgeClient extends ChangeNotifier {
     _p2pPort = port is int && port > 0 && port < 65536 ? port : _settings.port;
     _p2pSeenAt = DateTime.now();
 
-    // A direct link just appeared: move off Bluetooth (or out of a failed state).
-    final onSlowOrNoLink = BridgeRoute.label == 'Bluetooth' ||
-        _connectionState == BridgeConnectionState.disconnected;
-    if (!onSlowOrNoLink || _connectionState == BridgeConnectionState.connecting) return;
+    // Control already on Bluetooth: keep it there (steady latency) and add the
+    // Wi‑Fi Direct link for heavy traffic only — no reconnect needed.
+    if (BridgeRoute.label == 'Bluetooth' &&
+        _connectionState == BridgeConnectionState.connected &&
+        BridgeRoute.bulkHost == null) {
+      unawaited(_attachBulkRoute());
+      return;
+    }
+    // Nothing connected yet: a direct link is a reason to try again now.
+    if (_connectionState != BridgeConnectionState.disconnected) return;
     final now = DateTime.now();
     if (_lastUpgradeAttempt != null && now.difference(_lastUpgradeAttempt!) < const Duration(seconds: 30)) return;
     _lastUpgradeAttempt = now;
     unawaited(connect());
   }
 
-  /// Picks how to reach the bridge, fastest first: Wi‑Fi (host:port answers),
-  /// Wi‑Fi Direct (PC beacon heard recently), then the Bluetooth tunnel.
+  Future<void> _attachBulkRoute() async {
+    if (_attachingBulk || !_p2pFresh) return;
+    _attachingBulk = true;
+    try {
+      if (await _tcpReachable(_p2pHost!, _p2pPort)) {
+        BridgeRoute.setBulk(_p2pHost, _p2pPort);
+        _configureTlsOverrides();
+        _startBulkWatchdog();
+        notifyListeners();
+      }
+    } finally {
+      _attachingBulk = false;
+    }
+  }
+
+  /// Drops the Wi‑Fi Direct bulk route once its beacon goes quiet (group closed).
+  void _startBulkWatchdog() {
+    _bulkWatchdog?.cancel();
+    _bulkWatchdog = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (BridgeRoute.bulkHost == null) {
+        _bulkWatchdog?.cancel();
+        return;
+      }
+      if (!_p2pFresh) {
+        BridgeRoute.setBulk(null, null);
+        _configureTlsOverrides();
+        notifyListeners();
+        _bulkWatchdog?.cancel();
+      }
+    });
+  }
+
+  /// Picks how to reach the bridge.
+  ///  * Wi‑Fi reachable → everything over Wi‑Fi.
+  ///  * Otherwise, with a Bluetooth PC configured → control over Bluetooth
+  ///    (steady latency) and, if a Wi‑Fi Direct link is up, desktop stream and
+  ///    file transfers over it (speed). Wi‑Fi and Wi‑Fi Direct share one radio
+  ///    on different channels here, so Wi‑Fi Direct latency jumps around.
+  ///  * Otherwise Wi‑Fi Direct for everything, if up.
   Future<void> _selectRoute() async {
     final btAddress = _settings.btAddress;
     final p2p = _p2pFresh;
@@ -738,21 +787,30 @@ class BridgeClient extends ChangeNotifier {
       if (wasBluetooth) unawaited(ContinuityService.instance.btTunnelStop());
       BridgeRoute.direct(why: 'Wi‑Fi');
       BridgeRoute.btError = null;
-    } else if (p2p && await _tcpReachable(_p2pHost!, _p2pPort)) {
-      if (wasBluetooth) unawaited(ContinuityService.instance.btTunnelStop());
-      BridgeRoute.via(_p2pHost!, _p2pPort, 'Wi‑Fi Direct');
-    } else if (btAddress.isNotEmpty) {
-      try {
-        final port = await ContinuityService.instance.btTunnelStart(btAddress);
-        BridgeRoute.via('127.0.0.1', port, 'Bluetooth');
-      } catch (err) {
-        final reason = err is StateError ? err.message : err.toString();
-        BridgeRoute.direct(why: 'Wi‑Fi (Bluetooth failed)');
-        BridgeRoute.btError = reason;
-        debugPrint('OmaLink: Bluetooth tunnel failed: $reason');
-      }
     } else {
-      BridgeRoute.direct();
+      final p2pOk = p2p && await _tcpReachable(_p2pHost!, _p2pPort);
+      var btOk = false;
+      if (btAddress.isNotEmpty) {
+        try {
+          final port = await ContinuityService.instance.btTunnelStart(btAddress);
+          BridgeRoute.via('127.0.0.1', port, 'Bluetooth');
+          btOk = true;
+        } catch (err) {
+          final reason = err is StateError ? err.message : err.toString();
+          BridgeRoute.btError = reason;
+          debugPrint('OmaLink: Bluetooth tunnel failed: $reason');
+        }
+      }
+      if (btOk) {
+        BridgeRoute.setBulk(p2pOk ? _p2pHost : null, p2pOk ? _p2pPort : null);
+        if (p2pOk) _startBulkWatchdog();
+      } else if (p2pOk) {
+        if (wasBluetooth) unawaited(ContinuityService.instance.btTunnelStop());
+        BridgeRoute.via(_p2pHost!, _p2pPort, 'Wi‑Fi Direct');
+        BridgeRoute.setBulk(null, null);
+      } else {
+        BridgeRoute.direct(why: btAddress.isNotEmpty ? 'Wi‑Fi (Bluetooth failed)' : 'Wi‑Fi');
+      }
     }
     _configureTlsOverrides();
     notifyListeners();
@@ -1446,7 +1504,7 @@ class BridgeClient extends ChangeNotifier {
     _filesError = null;
     notifyListeners();
     try {
-      final uri = Uri.parse('${_settings.httpBaseUrl}/api/files/list').replace(
+      final uri = Uri.parse('${_settings.bulkHttpBaseUrl}/api/files/list').replace(
         queryParameters: {
           if (path != null && path.isNotEmpty) 'path': path,
           if (_showHiddenFiles) 'hidden': '1',
@@ -1479,7 +1537,7 @@ class BridgeClient extends ChangeNotifier {
       );
     }
     try {
-      final uri = Uri.parse('${_settings.httpBaseUrl}/api/files/read').replace(
+      final uri = Uri.parse('${_settings.bulkHttpBaseUrl}/api/files/read').replace(
         queryParameters: {'path': path},
       );
       final resp = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
@@ -1813,7 +1871,7 @@ class BridgeClient extends ChangeNotifier {
     try {
       final resp = await http
           .post(
-            Uri.parse('${_settings.httpBaseUrl}/api/files/upload'),
+            Uri.parse('${_settings.bulkHttpBaseUrl}/api/files/upload'),
             headers: _headers,
             body: jsonEncode({
               'filename': filename,
@@ -1840,7 +1898,7 @@ class BridgeClient extends ChangeNotifier {
       return 'Downloads/$filename (demo)';
     }
     try {
-      final uri = Uri.parse('${_settings.httpBaseUrl}/api/files/download')
+      final uri = Uri.parse('${_settings.bulkHttpBaseUrl}/api/files/download')
           .replace(queryParameters: {'path': remotePath});
       final resp = await http
           .get(uri, headers: _headers)
@@ -2456,6 +2514,7 @@ class BridgeClient extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _beaconSocket?.close();
+    _bulkWatchdog?.cancel();
     _reconnectTimer?.cancel();
     _celebrateResetTimer?.cancel();
     _demoTimer?.cancel();

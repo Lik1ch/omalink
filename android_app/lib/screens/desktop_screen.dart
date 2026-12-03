@@ -121,7 +121,7 @@ class _DesktopScreenState extends State<DesktopScreen> {
       });
     }
 
-    final uri = Uri.parse(settings.desktopWsUrl).replace(queryParameters: {
+    final uri = Uri.parse(settings.desktopStreamWsUrl).replace(queryParameters: {
       'scale': '${_preset.scale}',
       'quality': '${_preset.quality}',
       'fps': '${_preset.fps}',

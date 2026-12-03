@@ -118,18 +118,31 @@ class WizardTlsOverrides extends HttpOverrides {
   String pinnedSha256;
   int? allowedPort;
 
+  /// Second endpoint with the same certificate (Wi‑Fi Direct bulk route).
+  String extraHost = '';
+  int? extraPort;
+
   @override
   HttpClient createHttpClient(SecurityContext? context) {
     final client = super.createHttpClient(context);
     client.badCertificateCallback = (X509Certificate cert, String host, int port) {
       return verifyPinnedCertificate(
-        derBytes: cert.der,
-        host: host,
-        port: port,
-        allowedHost: allowedHost,
-        allowedPort: allowedPort,
-        pinnedSha256: pinnedSha256,
-      );
+            derBytes: cert.der,
+            host: host,
+            port: port,
+            allowedHost: allowedHost,
+            allowedPort: allowedPort,
+            pinnedSha256: pinnedSha256,
+          ) ||
+          (extraHost.isNotEmpty &&
+              verifyPinnedCertificate(
+                derBytes: cert.der,
+                host: host,
+                port: port,
+                allowedHost: extraHost,
+                allowedPort: extraPort,
+                pinnedSha256: pinnedSha256,
+              ));
     };
     return client;
   }
