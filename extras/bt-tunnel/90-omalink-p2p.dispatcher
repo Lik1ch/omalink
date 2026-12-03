@@ -1,0 +1,11 @@
+#!/bin/sh
+# NetworkManager dispatcher: Wi-Fi power save on a Wi-Fi Direct group interface
+# adds a lot of latency (and drops under load) for OmaLink; turn it off.
+case "$1" in
+  p2p-*)
+    if [ "$2" = "up" ]; then
+      /usr/bin/iw dev "$1" set power_save off 2>/dev/null
+    fi
+    ;;
+esac
+exit 0

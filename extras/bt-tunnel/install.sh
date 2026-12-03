@@ -10,6 +10,7 @@ UNIT="$HOME/.config/systemd/user/omalink-bt-tunnel.service"
 if [[ "${1:-}" == "--uninstall" ]]; then
   systemctl --user disable --now omalink-bt-tunnel.service 2>/dev/null || true
   rm -f "$UNIT"; rm -rf "$DEST"
+  sudo rm -f /etc/NetworkManager/dispatcher.d/90-omalink-p2p
   systemctl --user daemon-reload
   echo "OmaLink Bluetooth tunnel removed."
   exit 0
@@ -20,8 +21,18 @@ sudo pacman -S --needed --noconfirm bluez bluez-utils python-gobject
 sudo systemctl enable --now bluetooth
 
 if command -v ufw >/dev/null && sudo ufw status | grep -q "Status: active"; then
-  echo "==> Firewall: allow the bridge port from Wi-Fi Direct links (192.168.49.0/24)"
-  sudo ufw allow proto tcp from 192.168.49.0/24 to any port 7842 comment 'OmaLink Wi-Fi Direct' >/dev/null
+  echo "==> Firewall: allow the bridge port from Wi-Fi Direct links"
+  # phone as group owner -> 192.168.49.x; PC as group owner (NetworkManager shared) -> 10.42.0.x
+  for net in 192.168.49.0/24 10.42.0.0/24; do
+    sudo ufw allow proto tcp from "$net" to any port 7842 comment 'OmaLink Wi-Fi Direct' >/dev/null
+  done
+fi
+
+if [ -d /etc/NetworkManager ]; then
+  echo "==> NetworkManager: no Wi-Fi power save on Wi-Fi Direct links"
+  sudo install -Dm755 90-omalink-p2p.dispatcher /etc/NetworkManager/dispatcher.d/90-omalink-p2p
+  sudo systemctl enable --now NetworkManager-dispatcher.service >/dev/null 2>&1 || true
+  for i in $(iw dev 2>/dev/null | awk '/Interface p2p-/{print $2}'); do sudo iw dev "$i" set power_save off 2>/dev/null; done
 fi
 
 echo "==> Installing tunnel"
