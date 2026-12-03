@@ -109,9 +109,14 @@ class WizardTlsOverrides extends HttpOverrides {
     this.allowedPort,
   });
 
-  final String allowedHost;
-  final String pinnedSha256;
-  final int? allowedPort;
+  // Mutable on purpose: dart:io keeps one cached HttpClient for every
+  // WebSocket.connect(), created with the overrides active at the first call.
+  // BridgeClient updates these fields in place when the route changes (e.g.
+  // Wi‑Fi -> Bluetooth tunnel on 127.0.0.1), so that cached client checks the
+  // certificate against the current host/port instead of a stale one.
+  String allowedHost;
+  String pinnedSha256;
+  int? allowedPort;
 
   @override
   HttpClient createHttpClient(SecurityContext? context) {

@@ -221,16 +221,24 @@ class BridgeClient extends ChangeNotifier {
   String get detectedTailscaleIp =>
       _detectedTailscaleIp.isNotEmpty ? _detectedTailscaleIp : _settings.tailscaleHost;
 
+  /// One overrides instance for the whole app lifetime (see WizardTlsOverrides).
+  static final WizardTlsOverrides _tlsOverrides =
+      WizardTlsOverrides(allowedHost: '', pinnedSha256: '');
+
   void _configureTlsOverrides() {
     if (_settings.useTls && !_settings.demoMode && _settings.host.isNotEmpty) {
-      HttpOverrides.global = WizardTlsOverrides(
-        allowedHost: _settings.effectiveHost,
-        allowedPort: _settings.effectivePort,
-        pinnedSha256: _settings.tlsFingerprint,
-      );
+      _tlsOverrides
+        ..allowedHost = _settings.effectiveHost
+        ..allowedPort = _settings.effectivePort
+        ..pinnedSha256 = _settings.tlsFingerprint;
     } else {
-      HttpOverrides.global = null;
+      // Nothing is trusted beyond the system CA store.
+      _tlsOverrides
+        ..allowedHost = ''
+        ..allowedPort = null
+        ..pinnedSha256 = '';
     }
+    HttpOverrides.global = _tlsOverrides;
   }
 
   PendingPairingRequest? _pendingPairing;
