@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -43,10 +44,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _demoMode = s.demoMode;
     _notifyOnComplete = s.notifyOnComplete;
     _useTls = s.useTls;
+    _shown = _snapshot(s);
+    widget.client.addListener(_syncFromClient);
+  }
+
+  /// Connection fields as last copied from the client into the text fields.
+  late String _shown;
+
+  String _snapshot(WizardSettings s) =>
+      '${s.host}\u0000${s.port}\u0000${s.token}\u0000${s.tlsFingerprint}\u0000${s.useTls}\u0000${s.demoMode}';
+
+  /// Pairing (QR / pasted link) changes settings outside this screen. Refresh the
+  /// fields so the screen shows them — and so "Save & Connect" can't overwrite the
+  /// new pairing with stale field values.
+  void _syncFromClient() {
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncFromClient());
+      return;
+    }
+    final s = widget.client.settings;
+    final now = _snapshot(s);
+    if (now == _shown) {
+      setState(() {}); // still refresh status text (transport, errors)
+      return;
+    }
+    _shown = now;
+    setState(() {
+      _hostController.text = s.host;
+      _portController.text = s.port.toString();
+      _tokenController.text = s.token;
+      _fpController.text = s.tlsFingerprint;
+      _useTls = s.useTls;
+      _demoMode = s.demoMode;
+    });
   }
 
   @override
   void dispose() {
+    widget.client.removeListener(_syncFromClient);
     _hostController.dispose();
     _portController.dispose();
     _tokenController.dispose();
