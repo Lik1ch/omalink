@@ -141,6 +141,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final raw = clip?.text?.trim() ?? '';
     final ok = widget.client.queuePairingUri(raw);
     if (!mounted) return;
+    // A bare certificate fingerprint (64 hex chars) goes straight into the pin field.
+    final fp = raw.replaceAll(RegExp(r'[\s:]'), '').toLowerCase();
+    if (!ok && RegExp(r'^[0-9a-f]{64}$').hasMatch(fp)) {
+      setState(() => _fpController.text = fp);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Certificate fingerprint pasted — tap Save & Connect.')),
+      );
+      return;
+    }
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

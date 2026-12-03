@@ -386,15 +386,18 @@ class BridgeClient extends ChangeNotifier {
       },
     );
 
+    // Stage a pairing link (QR scanned with the camera) BEFORE connecting:
+    // connecting to an unreachable host can take a while, and the user should
+    // see the pairing confirmation right away.
+    final initialPairUri = await ContinuityService.instance.consumePendingPairUri();
+    if (initialPairUri != null) {
+      queuePairingUri(initialPairUri);
+    }
+
     if (_settings.demoMode) {
       _activateDemoMode();
     } else {
       await connect();
-    }
-
-    final initialPairUri = await ContinuityService.instance.consumePendingPairUri();
-    if (initialPairUri != null) {
-      queuePairingUri(initialPairUri);
     }
 
     final initialShareRaw = await ContinuityService.instance.consumePendingShareRaw();
@@ -1613,7 +1616,10 @@ class BridgeClient extends ChangeNotifier {
   /// Parse and stage an incoming pairing URI for explicit user confirmation.
   /// Never silently replaces the configured bridge destination or redirects notifications.
   bool queuePairingUri(String rawUri) {
-    final parsed = Uri.tryParse(rawUri.trim());
+    // Accept the link even when it comes wrapped in other text (e.g. copied
+    // from the camera app or a chat message).
+    final match = RegExp(r'(omalink|omarchy-wizard)://pair\?[^\s"<>]+').firstMatch(rawUri);
+    final parsed = Uri.tryParse(match?.group(0) ?? rawUri.trim());
     if (parsed == null || (parsed.scheme != 'omalink' && parsed.scheme != 'omarchy-wizard')) {
       return false;
     }
