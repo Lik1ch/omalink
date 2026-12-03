@@ -31,6 +31,7 @@ import sys
 import threading
 
 SERVICE_UUID = "8c3f0a8e-6d2b-4b1e-9f4a-0b7e5c2d1a01"  # must match BtTunnel.kt
+RFCOMM_CHANNEL = 22  # fixed so the phone can fall back to a direct channel connect
 PROFILE_PATH = "/io/github/omalink/bt_tunnel"
 
 T_OPEN, T_DATA, T_CLOSE = 1, 2, 3
@@ -209,6 +210,7 @@ def serve(port: int) -> int:
             "Role": GLib.Variant("s", "server"),
             "RequireAuthentication": GLib.Variant("b", True),
             "RequireAuthorization": GLib.Variant("b", False),
+            "Channel": GLib.Variant("q", RFCOMM_CHANNEL),
         }
         try:
             bus.call_sync(
@@ -216,7 +218,8 @@ def serve(port: int) -> int:
                 GLib.Variant("(osa{sv})", (PROFILE_PATH, SERVICE_UUID, opts)),
                 None, Gio.DBusCallFlags.NONE, -1, None,
             )
-            log.info("RFCOMM service registered (UUID %s), forwarding to 127.0.0.1:%d", SERVICE_UUID, port)
+            log.info("RFCOMM service registered (UUID %s, channel %d), forwarding to 127.0.0.1:%d",
+                     SERVICE_UUID, RFCOMM_CHANNEL, port)
         except GLib.Error as exc:
             if "AlreadyExists" in str(exc):
                 return

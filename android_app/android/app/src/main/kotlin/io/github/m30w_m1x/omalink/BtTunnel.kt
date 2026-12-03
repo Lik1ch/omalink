@@ -32,6 +32,7 @@ import kotlin.concurrent.thread
 object BtTunnel {
     private const val TAG = "OmaLinkBtTunnel"
     const val SERVICE_UUID = "8c3f0a8e-6d2b-4b1e-9f4a-0b7e5c2d1a01" // matches omalink_bt_tunnel.py
+    private const val RFCOMM_CHANNEL = 22 // fixed channel registered by the PC (fallback if SDP lookup fails)
     private const val T_OPEN = 1
     private const val T_DATA = 2
     private const val T_CLOSE = 3
@@ -93,13 +94,23 @@ object BtTunnel {
                 ?: throw IOException("No Bluetooth adapter")
             if (!adapter.isEnabled) throw IOException("Bluetooth is off")
             val device = adapter.getRemoteDevice(address)
-            val socket = device.createRfcommSocketToServiceRecord(UUID.fromString(SERVICE_UUID))
             runCatching { adapter.cancelDiscovery() }
+            // 1) normal: SDP lookup of our service UUID
+            var socket = device.createRfcommSocketToServiceRecord(UUID.fromString(SERVICE_UUID))
             try {
                 socket.connect()
-            } catch (e: IOException) {
+            } catch (first: IOException) {
                 runCatching { socket.close() }
-                throw IOException("RFCOMM connect to $address failed: ${e.message}", e)
+                Log.w(TAG, "UUID connect failed (${first.message}), trying channel $RFCOMM_CHANNEL")
+                // 2) fallback: connect straight to the fixed RFCOMM channel (stale SDP cache etc.)
+                socket = try {
+                    @Suppress("DiscouragedPrivateApi")
+                    val m = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    (m.invoke(device, RFCOMM_CHANNEL) as BluetoothSocket).also { it.connect() }
+                } catch (second: Exception) {
+                    val why2 = (second.cause ?: second).message ?: second.javaClass.simpleName
+                    throw IOException("RFCOMM to $address failed. UUID: ${first.message}; channel $RFCOMM_CHANNEL: $why2", first)
+                }
             }
             bt = socket
             out = DataOutputStream(BufferedOutputStream(bt.outputStream, 32 * 1024))

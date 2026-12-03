@@ -641,7 +641,8 @@ class BridgeClient extends ChangeNotifier {
     } catch (err) {
       _connectionState = BridgeConnectionState.disconnected;
       _lastError = 'Could not reach Omarchy bridge (${_settings.host}:${_settings.port}'
-          '${BridgeRoute.host != null ? ' via ${BridgeRoute.label}' : ''}): $err';
+          '${BridgeRoute.host != null ? ' via ${BridgeRoute.label}' : ''}): $err'
+          '${BridgeRoute.btError != null ? '\nBluetooth: ${BridgeRoute.btError}' : ''}';
       notifyListeners();
       _scheduleReconnect();
     }
@@ -661,17 +662,21 @@ class BridgeClient extends ChangeNotifier {
     }
     if (await _tcpReachable(_settings.host, _settings.port)) {
       if (BridgeRoute.host != null) unawaited(ContinuityService.instance.btTunnelStop());
-      BridgeRoute.direct();
+      BridgeRoute.direct(why: 'Wi‑Fi');
+      BridgeRoute.btError = null;
     } else {
       try {
         final port = await ContinuityService.instance.btTunnelStart(btAddress);
         BridgeRoute.via('127.0.0.1', port, 'Bluetooth');
       } catch (err) {
-        BridgeRoute.direct();
-        _lastError = 'Wi‑Fi unreachable and Bluetooth tunnel failed: $err';
+        final reason = err is StateError ? err.message : err.toString();
+        BridgeRoute.direct(why: 'Wi‑Fi (Bluetooth failed)');
+        BridgeRoute.btError = reason;
+        debugPrint('OmaLink: Bluetooth tunnel failed: $reason');
       }
     }
     _configureTlsOverrides();
+    notifyListeners();
   }
 
   Future<bool> _tcpReachable(String host, int port) async {

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../services/bridge_client.dart';
 import '../services/continuity_service.dart';
 import '../services/notification_service.dart';
+import '../services/settings_store.dart';
 import '../theme/wizard_theme.dart';
 import '../widgets/avatar_picker_panel.dart';
 
@@ -393,7 +394,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     subtitle: Text(
                       widget.client.settings.btAddress.isEmpty
                           ? 'Wi‑Fi only'
-                          : '${widget.client.settings.btAddress} · now via ${widget.client.transportLabel}',
+                          : '${widget.client.settings.btAddress} · now via ${widget.client.transportLabel}'
+                              '${BridgeRoute.btError != null ? '\n⚠ ${BridgeRoute.btError}' : ''}',
                       style: TextStyle(color: WizardColors.textMuted, fontSize: 12),
                     ),
                   ),

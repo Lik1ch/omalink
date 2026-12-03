@@ -11,16 +11,20 @@ class BridgeRoute {
   static int? port;
   static String label = 'Wi‑Fi';
 
-  static void direct() {
+  /// Why the last Bluetooth attempt failed (shown in Settings), or null.
+  static String? btError;
+
+  static void direct({String why = 'Wi‑Fi'}) {
     host = null;
     port = null;
-    label = 'Wi‑Fi';
+    label = why;
   }
 
   static void via(String viaHost, int viaPort, String viaLabel) {
     host = viaHost;
     port = viaPort;
     label = viaLabel;
+    btError = null;
   }
 }
 
