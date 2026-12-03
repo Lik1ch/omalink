@@ -777,7 +777,9 @@ class BridgeClient extends ChangeNotifier {
   Future<void> _selectRoute() async {
     final btAddress = _settings.btAddress;
     final p2p = _p2pFresh;
-    if (!Platform.isAndroid || (btAddress.isEmpty && !p2p)) {
+    final tsHost = detectedTailscaleIp.trim();
+    final hasTailscale = tsHost.isNotEmpty && tsHost != _settings.host;
+    if (!Platform.isAndroid || (btAddress.isEmpty && !p2p && !hasTailscale)) {
       BridgeRoute.direct();
       _configureTlsOverrides();
       return;
@@ -808,12 +810,33 @@ class BridgeClient extends ChangeNotifier {
         if (wasBluetooth) unawaited(ContinuityService.instance.btTunnelStop());
         BridgeRoute.via(_p2pHost!, _p2pPort, 'Wi‑Fi Direct');
         BridgeRoute.setBulk(null, null);
-      } else {
+      } else if (!await _tryTailscaleRoute()) {
         BridgeRoute.direct(why: btAddress.isNotEmpty ? 'Wi‑Fi (Bluetooth failed)' : 'Wi‑Fi');
       }
     }
     _configureTlsOverrides();
     notifyListeners();
+  }
+
+  /// Away from home: reach the PC over Tailscale, starting the VPN if allowed.
+  Future<bool> _tryTailscaleRoute() async {
+    final ts = detectedTailscaleIp.trim();
+    if (ts.isEmpty || ts == _settings.host) return false;
+    var ok = await _tcpReachable(ts, _settings.port);
+    if (!ok && _settings.autoTailscale) {
+      if (await ContinuityService.instance.startTailscale()) {
+        for (var i = 0; i < 12 && !ok && !_disposed; i++) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+          ok = await _tcpReachable(ts, _settings.port);
+        }
+      }
+    }
+    if (ok) {
+      final wasBluetooth = BridgeRoute.label == 'Bluetooth';
+      if (wasBluetooth) unawaited(ContinuityService.instance.btTunnelStop());
+      BridgeRoute.via(ts, _settings.port, 'Tailscale');
+    }
+    return ok;
   }
 
   Future<bool> _tcpReachable(String host, int port) async {

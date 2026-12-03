@@ -179,6 +179,29 @@ class MainActivity : FlutterActivity() {
                             result.success(false)
                         }
                     }
+                    "startTailscale" -> {
+                        // Tailscale's own automation entry points (see its AndroidManifest):
+                        // AutomationActivity reliably wakes a stopped app; IPNReceiver as fallback.
+                        val ok = try {
+                            startActivity(
+                                Intent("com.tailscale.ipn.CONNECT_VPN")
+                                    .setClassName("com.tailscale.ipn", "com.tailscale.ipn.AutomationActivity")
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            true
+                        } catch (_: Exception) {
+                            try {
+                                sendBroadcast(
+                                    Intent("com.tailscale.ipn.CONNECT_VPN")
+                                        .setClassName("com.tailscale.ipn", "com.tailscale.ipn.IPNReceiver")
+                                )
+                                true
+                            } catch (_: Exception) {
+                                false
+                            }
+                        }
+                        result.success(ok)
+                    }
                     "acquireMulticastLock" -> {
                         if (multicastLock == null) {
                             multicastLock = applicationContext.getSystemService(WifiManager::class.java)

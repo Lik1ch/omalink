@@ -68,6 +68,7 @@ class WizardSettings {
     this.keepAliveBackground = true,
     this.btAddress = '',
     this.btName = '',
+    this.autoTailscale = true,
   });
 
   final String host;
@@ -94,6 +95,10 @@ class WizardSettings {
   /// Bonded Bluetooth device (the PC) used as fallback when Wi‑Fi can't reach the bridge.
   final String btAddress;
   final String btName;
+
+  /// When nothing local reaches the PC, start the Tailscale app's VPN and use
+  /// the PC's Tailscale address.
+  final bool autoTailscale;
 
   /// Where connections actually go: the Bluetooth tunnel when active, else host:port.
   String get effectiveHost => BridgeRoute.host ?? host;
@@ -136,6 +141,7 @@ class WizardSettings {
     bool? keepAliveBackground,
     String? btAddress,
     String? btName,
+    bool? autoTailscale,
   }) {
     return WizardSettings(
       host: host ?? this.host,
@@ -160,6 +166,7 @@ class WizardSettings {
       keepAliveBackground: keepAliveBackground ?? this.keepAliveBackground,
       btAddress: btAddress ?? this.btAddress,
       btName: btName ?? this.btName,
+      autoTailscale: autoTailscale ?? this.autoTailscale,
     );
   }
 }
@@ -187,6 +194,7 @@ class SettingsStore {
   static const _keyKeepAlive = 'wizard_keep_alive_bg';
   static const _keyBtAddress = 'omalink_bt_address';
   static const _keyBtName = 'omalink_bt_name';
+  static const _keyAutoTailscale = 'omalink_auto_tailscale';
 
   Future<WizardSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -213,6 +221,7 @@ class SettingsStore {
       keepAliveBackground: prefs.getBool(_keyKeepAlive) ?? true,
       btAddress: prefs.getString(_keyBtAddress) ?? '',
       btName: prefs.getString(_keyBtName) ?? '',
+      autoTailscale: prefs.getBool(_keyAutoTailscale) ?? true,
     );
   }
 
@@ -240,5 +249,6 @@ class SettingsStore {
     await prefs.setBool(_keyKeepAlive, settings.keepAliveBackground);
     await prefs.setString(_keyBtAddress, settings.btAddress);
     await prefs.setString(_keyBtName, settings.btName);
+    await prefs.setBool(_keyAutoTailscale, settings.autoTailscale);
   }
 }

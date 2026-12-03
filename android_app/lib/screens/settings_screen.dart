@@ -466,6 +466,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ],
                     ],
                   ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Start Tailscale when away',
+                      style: TextStyle(color: WizardColors.textPrimary),
+                    ),
+                    subtitle: Text(
+                      widget.client.detectedTailscaleIp.isEmpty
+                          ? 'No Tailscale address for the PC yet (install Tailscale on the PC and re-pair).'
+                          : 'If nothing local reaches the PC, turn on the Tailscale VPN and use ${widget.client.detectedTailscaleIp}.',
+                      style: TextStyle(color: WizardColors.textMuted, fontSize: 12),
+                    ),
+                    value: widget.client.settings.autoTailscale,
+                    onChanged: _demoMode
+                        ? null
+                        : (v) async {
+                            await widget.client.updateSettings(
+                              widget.client.settings.copyWith(autoTailscale: v),
+                            );
+                            if (mounted) setState(() {});
+                          },
+                  ),
                 ],
               ),
             ),

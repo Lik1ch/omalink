@@ -116,6 +116,16 @@ class ContinuityService {
     throw StateError(raw?['error']?.toString() ?? 'Bluetooth tunnel failed');
   }
 
+  /// Asks the Tailscale app to connect its VPN. Returns false if it isn't installed.
+  Future<bool> startTailscale() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _method.invokeMethod<bool>('startTailscale') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Keeps Wi‑Fi from filtering the PC's broadcast beacons (Wi‑Fi Direct discovery).
   Future<void> acquireMulticastLock() async {
     if (!Platform.isAndroid) return;

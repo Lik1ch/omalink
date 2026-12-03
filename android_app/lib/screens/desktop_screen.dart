@@ -16,7 +16,10 @@ enum _TouchMode {
 
 enum _StreamPreset {
   fast(scale: 0.30, quality: 50, fps: 5, label: 'Fast'),
-  crisp(scale: 0.50, quality: 70, fps: 3, label: 'Crisp');
+  smooth(scale: 0.40, quality: 55, fps: 10, label: 'Smooth'),
+  crisp(scale: 0.50, quality: 70, fps: 3, label: 'Crisp'),
+  hd(scale: 0.75, quality: 75, fps: 5, label: 'HD'),
+  full(scale: 1.0, quality: 85, fps: 3, label: 'Full');
 
   const _StreamPreset({
     required this.scale,
@@ -425,18 +428,25 @@ class _DesktopScreenState extends State<DesktopScreen> {
                           )
                           .toList(),
                     ),
-                  IconButton(
-                    tooltip: _preset == _StreamPreset.fast ? 'Switch to Crisp' : 'Switch to Fast',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _switchPreset(
-                      _preset == _StreamPreset.fast
-                          ? _StreamPreset.crisp
-                          : _StreamPreset.fast,
-                    ),
+                  PopupMenuButton<_StreamPreset>(
+                    tooltip: 'Stream quality: ${_preset.label}',
+                    onSelected: _switchPreset,
+                    itemBuilder: (_) => [
+                      for (final p in _StreamPreset.values)
+                        CheckedPopupMenuItem<_StreamPreset>(
+                          value: p,
+                          checked: p == _preset,
+                          child: Text('${p.label} · ${(p.scale * 100).round()}% · ${p.fps} fps'),
+                        ),
+                    ],
                     icon: Icon(
-                      _preset == _StreamPreset.crisp
-                          ? Icons.hd_rounded
-                          : Icons.speed_rounded,
+                      switch (_preset) {
+                        _StreamPreset.fast => Icons.speed_rounded,
+                        _StreamPreset.smooth => Icons.slow_motion_video_rounded,
+                        _StreamPreset.crisp => Icons.hd_rounded,
+                        _StreamPreset.hd => Icons.high_quality_rounded,
+                        _StreamPreset.full => Icons.four_k_rounded,
+                      },
                       color: WizardColors.cyanArcane,
                       size: 20,
                     ),
