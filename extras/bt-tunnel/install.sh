@@ -23,7 +23,8 @@ echo "==> Installing tunnel"
 install -Dm644 omalink_bt_tunnel.py "$DEST/omalink_bt_tunnel.py"
 install -Dm644 omalink-bt-tunnel.service "$UNIT"
 systemctl --user daemon-reload
-systemctl --user enable --now omalink-bt-tunnel.service
+systemctl --user enable omalink-bt-tunnel.service
+systemctl --user restart omalink-bt-tunnel.service   # pick up the new code even if it was running
 sleep 1
 systemctl --user --no-pager --lines=5 status omalink-bt-tunnel.service || true
 
