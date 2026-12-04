@@ -663,13 +663,14 @@ def send_to_live_terminal(window_address: str, text: str, submit: bool = True) -
     if not shutil.which("hyprctl") or not shutil.which("wtype"):
         return {"ok": False, "error": "hyprctl and wtype are required for live terminal input"}
     try:
-        subprocess.run(
-            ["hyprctl", "dispatch", "focuswindow", f"address:{addr}"],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=2.0,
-        )
+        from omarchy_control import _hypr_window_selector, hypr_dispatch
+
+        selector = _hypr_window_selector(addr)
+        if selector is None:
+            return {"ok": False, "error": "Invalid Hyprland window address"}
+        ok, detail = hypr_dispatch(f'hl.dsp.focus({{ window = "{selector}" }})', ["focuswindow", selector], timeout=2.0)
+        if not ok:
+            raise RuntimeError(f"focus failed: {detail}")
         time.sleep(0.14)
         if text:
             subprocess.run(["wtype", "--", text], check=True, timeout=3.0)
@@ -704,13 +705,15 @@ def close_session(
             pid = info.get("pid")
             if win_addr and win_addr.startswith("0x") and shutil.which("hyprctl"):
                 try:
-                    subprocess.run(
-                        ["hyprctl", "dispatch", "closewindow", f"address:{win_addr}"],
-                        check=False,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        timeout=2.0,
-                    )
+                    from omarchy_control import _hypr_window_selector, hypr_dispatch
+
+                    selector = _hypr_window_selector(win_addr)
+                    if selector:
+                        hypr_dispatch(
+                            f'hl.dsp.window.close({{ window = "{selector}" }})',
+                            ["closewindow", selector],
+                            timeout=2.0,
+                        )
                     closed_window = win_addr
                 except Exception:
                     pass

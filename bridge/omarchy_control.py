@@ -819,6 +819,47 @@ def _validate_theme(name: str) -> str | None:
     return None
 
 
+# Hyprland 0.55+ with a Lua config turned `hyprctl dispatch` into
+# `hl.dispatch(<lua expression>)`; the old `hyprctl dispatch workspace 2` form now
+# errors out. Try the Lua form first and fall back to the legacy form (an unknown
+# "dispatcher" is a harmless error on older Hyprland), remembering what worked.
+_HYPR_LUA_DISPATCH: bool | None = None
+
+
+def hypr_dispatch(
+    lua_expr: str,
+    legacy_args: list[str],
+    env: dict[str, str] | None = None,
+    timeout: float = 3.0,
+) -> tuple[bool, str]:
+    """Run a Hyprland dispatcher on both Lua (0.55+) and legacy hyprlang setups."""
+    global _HYPR_LUA_DISPATCH
+    if not shutil.which("hyprctl"):
+        return False, "hyprctl not found"
+    lua_cmd = ["hyprctl", "dispatch", lua_expr]
+    legacy_cmd = ["hyprctl", "dispatch", *legacy_args]
+    order = [legacy_cmd, lua_cmd] if _HYPR_LUA_DISPATCH is False else [lua_cmd, legacy_cmd]
+    last = "dispatch failed"
+    for cmd in order:
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        except (OSError, subprocess.SubprocessError) as exc:
+            last = str(exc)
+            continue
+        out = (proc.stdout or "").strip()
+        if proc.returncode == 0 and out.lower().startswith("ok"):
+            _HYPR_LUA_DISPATCH = cmd is lua_cmd
+            return True, out
+        last = out or (proc.stderr or "").strip() or f"exit {proc.returncode}"
+    return False, last
+
+
+def _hypr_window_selector(address: str) -> str | None:
+    """'address:0x…' for a validated Hyprland window address, else None."""
+    addr = address.strip()
+    return f"address:{addr}" if re.fullmatch(r"0x[0-9a-fA-F]+", addr) else None
+
+
 def _run_omarchy_action(cmd: list[str], success_msg: str, fail_prefix: str = "Action failed") -> tuple[bool, str]:
     rc, out, err = _run_cmd(cmd, timeout=6.0)
     if rc == 0:
@@ -847,7 +888,6 @@ _SIMPLE_COMMANDS: dict[str, tuple[list[str], str]] = {
     "system.logout": (["omarchy-system", "logout"], "Logging out session"),
     "system.reboot": (["omarchy-system", "reboot"], "Rebooting machine"),
     "system.shutdown": (["omarchy-system", "shutdown"], "Shutting down machine"),
-    "hyprland.close_active": (["hyprctl", "dispatch", "killactive"], "Closed active window"),
     "security.sudo_disable": (["omarchy-sudo-passwordless", "--disable"], "Disabled passwordless sudo"),
 }
 
@@ -998,8 +1038,13 @@ def execute_control_action_sync(action: str, params: dict[str, Any] | None = Non
             return _action_result(False, "Invalid workspace id")
         if ws_id < 1 or ws_id > 20:
             return _action_result(False, "Workspace id out of range")
-        ok, msg = _run_omarchy_action(["hyprctl", "dispatch", "workspace", str(ws_id)], f"Switched to workspace {ws_id}")
+        ok, detail = hypr_dispatch(f'hl.dsp.focus({{ workspace = "{ws_id}" }})', ["workspace", str(ws_id)])
+        msg = f"Switched to workspace {ws_id}" if ok else f"Action failed: {detail}"
         return _action_result(ok, msg, state=read_system_state_sync())
+
+    if action == "hyprland.close_active":
+        ok, detail = hypr_dispatch("hl.dsp.window.close()", ["killactive"])
+        return _action_result(ok, "Closed active window" if ok else f"Action failed: {detail}")
 
     if action == "hyprland.launch_files":
         target_dir = str(params.get("path") or Path.home()).strip()

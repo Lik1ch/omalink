@@ -679,16 +679,14 @@ async def handle_desktop_websocket(
                 except (TypeError, ValueError):
                     ws_id = 1
                 if 1 <= ws_id <= 20 and shutil.which("hyprctl"):
-                    proc = await asyncio.create_subprocess_exec(
-                        "hyprctl",
-                        "dispatch",
-                        "workspace",
-                        str(ws_id),
-                        stdout=asyncio.subprocess.DEVNULL,
-                        stderr=asyncio.subprocess.DEVNULL,
-                        env=env,
+                    from omarchy_control import hypr_dispatch
+
+                    await asyncio.to_thread(
+                        hypr_dispatch,
+                        f'hl.dsp.focus({{ workspace = "{ws_id}" }})',
+                        ["workspace", str(ws_id)],
+                        env,
                     )
-                    await proc.wait()
                     layout = await asyncio.to_thread(read_monitors_and_workspaces_sync, env)
                     monitors = layout["monitors"]
                     workspaces = layout["workspaces"]
